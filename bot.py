@@ -1,5 +1,5 @@
 """
-Telegram-бот марафону «Контроль» — Назар Жданюк (@zhdaniuk)
+Telegram-бот курсу «Контроль» — Назар Жданюк (@zhdaniuk)
 
 Автоматична воронка:
   /start → Привітання + День 1 (одразу)
@@ -8,19 +8,27 @@ Telegram-бот марафону «Контроль» — Назар Жданю�
   → через 72 год → Оффер CTRL
   → через 96 год → Follow-up
 
+Адмін-команда:
+  Відправ відео боту → бот покаже file_id
+  /setvideo 1 FILE_ID — встановити відео для Дня 1 (аналогічно 2, 3)
+
 Встанови змінні середовища:
   BOT_TOKEN = токен від @BotFather
   CHANNEL_USERNAME = username каналу (без @)
+  ADMIN_ID = твій Telegram user ID (для адмін-команд)
+  VIDEO_FILE_ID_1 = file_id відео Дня 1 (після завантаження)
+  VIDEO_FILE_ID_2 = file_id відео Дня 2
+  VIDEO_FILE_ID_3 = file_id відео Дня 3
 """
 
 import os
 import logging
-from datetime import timedelta
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     Application,
     CommandHandler,
-    CallbackQueryHandler,
+    MessageHandler,
+    filters,
     ContextTypes,
 )
 
@@ -28,15 +36,18 @@ from telegram.ext import (
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "ВСТАВ_СВІЙ_ТОКЕН")
 CHANNEL_USERNAME = os.environ.get("CHANNEL_USERNAME", "zhdaniuk")
+ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
 
-# Посилання на відео марафону (заміни на свої)
-VIDEO_DAY_1 = os.environ.get("VIDEO_DAY_1", "https://youtube.com/watch?v=ДЕНЬ1")
-VIDEO_DAY_2 = os.environ.get("VIDEO_DAY_2", "https://youtube.com/watch?v=ДЕНЬ2")
-VIDEO_DAY_3 = os.environ.get("VIDEO_DAY_3", "https://youtube.com/watch?v=ДЕНЬ3")
+# file_id відео (встановлюються через /setvideo або змінні середовища)
+video_file_ids = {
+    1: os.environ.get("VIDEO_FILE_ID_1", ""),
+    2: os.environ.get("VIDEO_FILE_ID_2", ""),
+    3: os.environ.get("VIDEO_FILE_ID_3", ""),
+}
 
 # Посилання на курс і коучинг
 CTRL_LINK = os.environ.get("CTRL_LINK", "https://zhdaniuk.com/ctrl")
-COACHING_LINK = os.environ.get("COACHING_LINK", "https://forms.google.com/ТВОЯ_ФОРМА")
+COACHING_LINK = os.environ.get("COACHING_LINK", "https://nazarzhdaniuk.space/coaching")
 
 # Затримки між повідомленнями (в секундах)
 DELAY_DAY_2 = 24 * 60 * 60      # 24 години
@@ -58,7 +69,7 @@ WELCOME_TEXT = """Привіт, {name}! 👋
 
 Я Назар Жданюк — психолог і єдиний RMT-сертифікований коуч в Україні.
 
-Ти на марафоні «Контроль» — за 3 дні ти дізнаєшся, як автоматичні програми керують твоїм життям і як забрати контроль назад.
+Ти на курсі «Контроль» — за 3 дні ти дізнаєшся, як автоматичні програми керують твоїм життям і як забрати контроль назад.
 
 Ось як це працює:
 📅 День 1 — сьогодні (нижче 👇)
@@ -69,20 +80,18 @@ WELCOME_TEXT = """Привіт, {name}! 👋
 
 Починаємо! ⬇️"""
 
-DAY_1_TEXT = """🎬 ДЕНЬ 1: Чому ти живеш на автопілоті
+DAY_1_CAPTION = """🎬 ДЕНЬ 1: Чому ти живеш на автопілоті
 
 Ти думаєш, що приймаєш рішення сам. Це ілюзія.
 
 У цьому відео я покажу, які програми насправді керують твоїм днем — і чому ти цього не помічаєш.
-
-▶️ Дивитись відео: {video_link}
 
 Після перегляду виконай вправу:
 📝 Запиши 3 рішення, які ти прийняв сьогодні. Чесно подумай — ти їх обрав свідомо, чи вони «сталися самі»?
 
 Завтра отримаєш День 2. Там розберемо конкретні програми, які тебе контролюють."""
 
-DAY_2_TEXT = """🎬 ДЕНЬ 2: 3 автоматичні програми, які зламують твоє життя
+DAY_2_CAPTION = """🎬 ДЕНЬ 2: 3 автоматичні програми, які зламують твоє життя
 
 Привіт! Час для другого відео 🔥
 
@@ -90,32 +99,28 @@ DAY_2_TEXT = """🎬 ДЕНЬ 2: 3 автоматичні програми, як
 
 Сьогодні розберемо, як саме вони працюють.
 
-▶️ Дивитись відео: {video_link}
-
 Вправа після перегляду:
 📝 Згадай 3 ситуації за останній тиждень, коли ти реагував автоматично. Яка програма спрацювала в кожній?
 
 Завтра — фінальне відео. Дам конкретну техніку переключення."""
 
-DAY_3_TEXT = """🎬 ДЕНЬ 3: Як переключити контроль на себе
+DAY_3_CAPTION = """🎬 ДЕНЬ 3: Як переключити контроль на себе
 
-Фінальне відео марафону! 🎯
+Фінальне відео курсу! 🎯
 
 Знати про програму — мало. Треба вміти її переключити в моменті.
 
 Сьогодні даю конкретну техніку, яку використовую з клієнтами на коучингу.
 
-▶️ Дивитись відео: {video_link}
-
 Вправа:
 📝 Обери одну програму з Дня 2 і застосуй техніку переключення з цього відео. Запиши, що змінилося.
 
-Дякую, що пройшов марафон до кінця! 🙏
+Дякую, що пройшов курс до кінця! 🙏
 Завтра напишу тобі з важливою пропозицією."""
 
-OFFER_TEXT = """🔥 Вітаю — ти пройшов марафон «Контроль»!
+OFFER_TEXT = """🔥 Вітаю — ти пройшов курс «Контроль»!
 
-За 3 дні ти побачив, як автоматичні програми керують рішеннями. Але марафон — це 5% того, що ми проходимо на курсі.
+За 3 дні ти побачив, як автоматичні програми керують рішеннями. Але курс — це 5% того, що ми проходимо на CTRL.
 
 CTRL — 12-місячна програма трансформації:
 
@@ -126,7 +131,7 @@ CTRL — 12-місячна програма трансформації:
 
 Це не мотиваційний курс. Це інструмент для тих, хто втомився від автопілоту.
 
-Для учасників марафону — спеціальна ціна."""
+Для учасників курсу — спеціальна ціна."""
 
 FOLLOWUP_TEXT = """Привіт! 👋
 
@@ -140,19 +145,39 @@ FOLLOWUP_TEXT = """Привіт! 👋
 
 До зустрічі! 🤝"""
 
+# ─── Допоміжні функції ─────────────────────────────────────
+
+
+async def send_video_day(context: ContextTypes.DEFAULT_TYPE, chat_id: int, day: int, caption: str) -> None:
+    """Відправити відео або текст-заглушку якщо відео не завантажене."""
+    file_id = video_file_ids.get(day, "")
+    if file_id:
+        await context.bot.send_video(
+            chat_id=chat_id,
+            video=file_id,
+            caption=caption,
+            supports_streaming=True,
+        )
+    else:
+        await context.bot.send_message(
+            chat_id=chat_id,
+            text=caption + "\n\n⚠️ Відео ще не завантажене. Скоро буде!",
+        )
+
+
 # ─── Хендлери ───────────────────────────────────────────────
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Обробка команди /start — запуск марафону."""
+    """Обробка команди /start — запуск курсу."""
     user = update.effective_user
     chat_id = update.effective_chat.id
     name = user.first_name or "друже"
 
-    # Перевірка: чи вже запущений марафон для цього користувача
+    # Перевірка: чи вже запущений курс для цього користувача
     if context.user_data.get("marathon_started"):
         await update.message.reply_text(
-            "Ти вже на марафоні! 🎬\n\n"
+            "Ти вже на курсі! 🎬\n\n"
             "Якщо хочеш почати спочатку — натисни /restart"
         )
         return
@@ -187,32 +212,28 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         send_followup, when=DELAY_FOLLOWUP, chat_id=chat_id, name=f"followup_{chat_id}"
     )
 
-    logger.info(f"Marathon started for user {user.id} ({name})")
+    logger.info(f"Course started for user {user.id} ({name})")
 
 
 async def restart(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Перезапуск марафону."""
+    """Перезапуск курсу."""
     chat_id = update.effective_chat.id
 
     # Скасувати всі заплановані повідомлення
-    current_jobs = context.job_queue.get_jobs_by_name(f"day1_{chat_id}")
-    current_jobs += context.job_queue.get_jobs_by_name(f"day2_{chat_id}")
-    current_jobs += context.job_queue.get_jobs_by_name(f"day3_{chat_id}")
-    current_jobs += context.job_queue.get_jobs_by_name(f"offer_{chat_id}")
-    current_jobs += context.job_queue.get_jobs_by_name(f"followup_{chat_id}")
-    for job in current_jobs:
-        job.schedule_removal()
+    for prefix in ["day1", "day2", "day3", "offer", "followup"]:
+        for job in context.job_queue.get_jobs_by_name(f"{prefix}_{chat_id}"):
+            job.schedule_removal()
 
     context.user_data["marathon_started"] = False
-    await update.message.reply_text("Марафон скинуто. Натисни /start щоб почати знову! 🔄")
+    await update.message.reply_text("Курс скинуто. Натисни /start щоб почати знову! 🔄")
 
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Команда /help."""
     await update.message.reply_text(
         "🤖 Команди бота:\n\n"
-        "/start — почати марафон «Контроль»\n"
-        "/restart — почати марафон спочатку\n"
+        "/start — почати курс «Контроль»\n"
+        "/restart — почати курс спочатку\n"
         "/day1 — отримати відео Дня 1\n"
         "/day2 — отримати відео Дня 2\n"
         "/day3 — отримати відео Дня 3\n"
@@ -224,40 +245,84 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     )
 
 
-# ─── Відправка днів марафону (scheduled jobs) ───────────────
+# ─── Адмін: завантаження відео ─────────────────────────────
+
+
+async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Коли адмін надсилає відео — показати file_id."""
+    user = update.effective_user
+    if user.id != ADMIN_ID:
+        return
+
+    video = update.message.video or update.message.document
+    if not video:
+        return
+
+    file_id = video.file_id
+    await update.message.reply_text(
+        f"✅ Отримав відео!\n\n"
+        f"<code>{file_id}</code>\n\n"
+        f"Щоб встановити як відео дня, використай:\n"
+        f"/setvideo 1 {file_id}\n"
+        f"/setvideo 2 {file_id}\n"
+        f"/setvideo 3 {file_id}\n\n"
+        f"Або додай в Railway як змінну:\n"
+        f"VIDEO_FILE_ID_1, VIDEO_FILE_ID_2, або VIDEO_FILE_ID_3",
+        parse_mode="HTML",
+    )
+
+
+async def set_video(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Команда /setvideo DAY FILE_ID — встановити відео для дня."""
+    user = update.effective_user
+    if user.id != ADMIN_ID:
+        await update.message.reply_text("⛔ Тільки для адміна.")
+        return
+
+    if len(context.args) < 2:
+        await update.message.reply_text(
+            "Використання: /setvideo 1 FILE_ID\n"
+            "Де 1 — номер дня (1, 2 або 3)"
+        )
+        return
+
+    try:
+        day = int(context.args[0])
+        if day not in (1, 2, 3):
+            raise ValueError
+    except ValueError:
+        await update.message.reply_text("❌ Номер дня має бути 1, 2 або 3")
+        return
+
+    file_id = context.args[1]
+    video_file_ids[day] = file_id
+
+    await update.message.reply_text(
+        f"✅ Відео для Дня {day} встановлено!\n\n"
+        f"⚠️ Це тимчасово — при перезапуску бота скинеться.\n"
+        f"Для постійного збереження додай в Railway:\n"
+        f"<code>VIDEO_FILE_ID_{day}</code> = <code>{file_id}</code>",
+        parse_mode="HTML",
+    )
+    logger.info(f"Admin set video for day {day}: {file_id[:20]}...")
+
+
+# ─── Відправка днів курсу (scheduled jobs) ─────────────────
 
 
 async def send_day_1(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Відправити День 1."""
     chat_id = context.job.chat_id
-    keyboard = [[InlineKeyboardButton("▶️ Дивитись відео", url=VIDEO_DAY_1)]]
-    await context.bot.send_message(
-        chat_id=chat_id,
-        text=DAY_1_TEXT.format(video_link=VIDEO_DAY_1),
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+    await send_video_day(context, chat_id, 1, DAY_1_CAPTION)
 
 
 async def send_day_2(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Відправити День 2."""
     chat_id = context.job.chat_id
-    keyboard = [[InlineKeyboardButton("▶️ Дивитись відео", url=VIDEO_DAY_2)]]
-    await context.bot.send_message(
-        chat_id=chat_id,
-        text=DAY_2_TEXT.format(video_link=VIDEO_DAY_2),
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+    await send_video_day(context, chat_id, 2, DAY_2_CAPTION)
 
 
 async def send_day_3(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Відправити День 3."""
     chat_id = context.job.chat_id
-    keyboard = [[InlineKeyboardButton("▶️ Дивитись відео", url=VIDEO_DAY_3)]]
-    await context.bot.send_message(
-        chat_id=chat_id,
-        text=DAY_3_TEXT.format(video_link=VIDEO_DAY_3),
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+    await send_video_day(context, chat_id, 3, DAY_3_CAPTION)
 
 
 async def send_offer(context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -292,27 +357,15 @@ async def send_followup(context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def cmd_day1(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    keyboard = [[InlineKeyboardButton("▶️ Дивитись", url=VIDEO_DAY_1)]]
-    await update.message.reply_text(
-        DAY_1_TEXT.format(video_link=VIDEO_DAY_1),
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+    await send_video_day(context, update.effective_chat.id, 1, DAY_1_CAPTION)
 
 
 async def cmd_day2(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    keyboard = [[InlineKeyboardButton("▶️ Дивитись", url=VIDEO_DAY_2)]]
-    await update.message.reply_text(
-        DAY_2_TEXT.format(video_link=VIDEO_DAY_2),
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+    await send_video_day(context, update.effective_chat.id, 2, DAY_2_CAPTION)
 
 
 async def cmd_day3(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    keyboard = [[InlineKeyboardButton("▶️ Дивитись", url=VIDEO_DAY_3)]]
-    await update.message.reply_text(
-        DAY_3_TEXT.format(video_link=VIDEO_DAY_3),
-        reply_markup=InlineKeyboardMarkup(keyboard),
-    )
+    await send_video_day(context, update.effective_chat.id, 3, DAY_3_CAPTION)
 
 
 async def cmd_course(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -332,7 +385,7 @@ async def cmd_coaching(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     await update.message.reply_text(
         "Особистий коучинг з Назаром Жданюком.\n\n"
         "Індивідуальна робота для тих, хто хоче швидких і глибоких змін. "
-        "Залиш заявку — я зв'яжуся з тобою протягом 24 годин.",
+        "Залиш заявку — я звʼяжуся з тобою протягом 24 годин.",
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
@@ -353,6 +406,10 @@ def main() -> None:
     app.add_handler(CommandHandler("day3", cmd_day3))
     app.add_handler(CommandHandler("course", cmd_course))
     app.add_handler(CommandHandler("coaching", cmd_coaching))
+    app.add_handler(CommandHandler("setvideo", set_video))
+
+    # Відео від адміна
+    app.add_handler(MessageHandler(filters.VIDEO | filters.Document.VIDEO, handle_video))
 
     # Запуск
     logger.info("Bot started!")
