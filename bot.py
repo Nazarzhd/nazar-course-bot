@@ -46,7 +46,7 @@ video_file_ids = {
 }
 
 # Посилання на курс і коучинг
-CTRL_LINK = os.environ.get("CTRL_LINK", "https://zhdaniuk.com/ctrl")
+CTRL_LINK = os.environ.get("CTRL_LINK", "https://nazarzhdaniuk.space/ctrl")
 COACHING_LINK = os.environ.get("COACHING_LINK", "https://nazarzhdaniuk.space/coaching")
 
 # Затримки між повідомленнями (в секундах)
