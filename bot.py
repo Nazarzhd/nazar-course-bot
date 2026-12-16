@@ -35,7 +35,7 @@ from telegram.ext import (
 # ─── Конфігурація ───────────────────────────────────────────
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "ВСТАВ_СВІЙ_ТОКЕН")
-CHANNEL_USERNAME = os.environ.get("CHANNEL_USERNAME", "zhdaniuk")
+CHANNEL_USERNAME = os.environ.get("CHANNEL_USERNAME", "nazarzhdaniuk")
 ADMIN_ID = int(os.environ.get("ADMIN_ID", "0"))
 
 # file_id відео (встановлюються через /setvideo або змінні середовища)
@@ -52,8 +52,9 @@ COACHING_LINK = os.environ.get("COACHING_LINK", "https://nazarzhdaniuk.space/coa
 # Затримки між повідомленнями (в секундах)
 DELAY_DAY_2 = 24 * 60 * 60      # 24 години
 DELAY_DAY_3 = 48 * 60 * 60      # 48 годин
-DELAY_OFFER = 72 * 60 * 60      # 72 години
-DELAY_FOLLOWUP = 96 * 60 * 60   # 96 годин
+DELAY_OFFER = 49 * 60 * 60      # 49 годин (1 год після Дня 3)
+DELAY_FOLLOWUP_1 = 73 * 60 * 60 # 73 години (24 год після офера)
+DELAY_FOLLOWUP_2 = 97 * 60 * 60 # 97 годин (48 год після офера)
 
 # ─── Логування ──────────────────────────────────────────────
 
@@ -133,17 +134,29 @@ CTRL — 12-місячна програма трансформації:
 
 Для учасників курсу — спеціальна ціна."""
 
-FOLLOWUP_TEXT = """Привіт! 👋
+FOLLOWUP_1_TEXT = """Привіт! 👋
 
-Вчора я розповів про CTRL — програму для тих, хто хоче системно переписати автоматичні програми.
+Вчора я розповів тобі про CTRL — 12-місячну програму трансформації.
 
-Якщо маєш запитання — пиши мені напряму: @nazar_tg
+Можливо, ти ще думаєш. Це нормально — рішення, яке змінює життя, не приймається за секунду.
 
-Також підписуйся на канал, де я щодня публікую психологічні розбори, техніки і інсайти з практики:
+Але ось що важливо зрозуміти: різниця між тими, хто змінюється, і тими, хто ні — не в знаннях. А в моменті, коли ти вирішуєш діяти.
+
+Ти вже зробив перший крок — пройшов курс «Контроль». Тепер є два варіанти: повернутися до автопілоту або піти далі.
+
+👉 Прочитай, що входить у програму — і прийми рішення."""
+
+FOLLOWUP_2_TEXT = """Останнє повідомлення від мене по курсу «Контроль» 🤝
+
+Якщо CTRL — не для тебе зараз, це ок. Залишайся на каналі — я публікую розбори, техніки і інсайти з практики:
 
 👉 https://t.me/{channel}
 
-До зустрічі! 🤝"""
+Якщо маєш питання — пиши напряму: @nazar_tg
+
+А якщо відчуваєш, що готовий до системних змін — посилання на CTRL нижче. Доступ відкритий.
+
+Дякую, що пройшов курс. Це вже більше, ніж робить 95% людей. 🙏"""
 
 # ─── Допоміжні функції ─────────────────────────────────────
 
@@ -202,14 +215,19 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         send_day_3, when=DELAY_DAY_3, chat_id=chat_id, name=f"day3_{chat_id}"
     )
 
-    # Оффер — через 72 години
+    # Оффер CTRL — через 1 годину після Дня 3
     context.job_queue.run_once(
         send_offer, when=DELAY_OFFER, chat_id=chat_id, name=f"offer_{chat_id}"
     )
 
-    # Follow-up — через 96 годин
+    # Follow-up 1 — через 24 години після офера
     context.job_queue.run_once(
-        send_followup, when=DELAY_FOLLOWUP, chat_id=chat_id, name=f"followup_{chat_id}"
+        send_followup_1, when=DELAY_FOLLOWUP_1, chat_id=chat_id, name=f"followup1_{chat_id}"
+    )
+
+    # Follow-up 2 — через 48 годин після офера
+    context.job_queue.run_once(
+        send_followup_2, when=DELAY_FOLLOWUP_2, chat_id=chat_id, name=f"followup2_{chat_id}"
     )
 
     logger.info(f"Course started for user {user.id} ({name})")
@@ -220,7 +238,7 @@ async def restart(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     chat_id = update.effective_chat.id
 
     # Скасувати всі заплановані повідомлення
-    for prefix in ["day1", "day2", "day3", "offer", "followup"]:
+    for prefix in ["day1", "day2", "day3", "offer", "followup1", "followup2"]:
         for job in context.job_queue.get_jobs_by_name(f"{prefix}_{chat_id}"):
             job.schedule_removal()
 
@@ -326,7 +344,7 @@ async def send_day_3(context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def send_offer(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Відправити оффер CTRL."""
+    """Відправити оффер CTRL — через 1 год після Дня 3."""
     chat_id = context.job.chat_id
     keyboard = [
         [InlineKeyboardButton("🔥 Дізнатись про CTRL", url=CTRL_LINK)],
@@ -339,8 +357,21 @@ async def send_offer(context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
-async def send_followup(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Відправити follow-up."""
+async def send_followup_1(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Follow-up 1 — через 24 год після офера."""
+    chat_id = context.job.chat_id
+    keyboard = [
+        [InlineKeyboardButton("📖 Детально про CTRL", url=CTRL_LINK)],
+    ]
+    await context.bot.send_message(
+        chat_id=chat_id,
+        text=FOLLOWUP_1_TEXT,
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+async def send_followup_2(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Follow-up 2 — через 48 год після офера."""
     chat_id = context.job.chat_id
     keyboard = [
         [InlineKeyboardButton(f"📢 Канал @{CHANNEL_USERNAME}", url=f"https://t.me/{CHANNEL_USERNAME}")],
@@ -348,7 +379,7 @@ async def send_followup(context: ContextTypes.DEFAULT_TYPE) -> None:
     ]
     await context.bot.send_message(
         chat_id=chat_id,
-        text=FOLLOWUP_TEXT.format(channel=CHANNEL_USERNAME),
+        text=FOLLOWUP_2_TEXT.format(channel=CHANNEL_USERNAME),
         reply_markup=InlineKeyboardMarkup(keyboard),
     )
 
