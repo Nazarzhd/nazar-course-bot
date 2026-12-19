@@ -355,8 +355,8 @@ async def send_offer(context: ContextTypes.DEFAULT_TYPE) -> None:
     """Відправити оффер CTRL — через 1 год після Дня 3."""
     chat_id = context.job.chat_id
     keyboard = [
-        [InlineKeyboardButton("🔥 Дізнатись про CTRL", url=CTRL_LINK)],
-        [InlineKeyboardButton("🤝 Особистий коучинг", url=COACHING_LINK)],
+        [InlineKeyboardButton("🔥 Дізнатись про CTRL", url=https://nazarzhdaniuk.space/ctrl)],
+        [InlineKeyboardButton("🤝 Особистий коучинг", url=https://nazarzhdaniuk.space/coaching)],
     ]
     await context.bot.send_message(
         chat_id=chat_id,
